@@ -119,7 +119,15 @@ func handler(config *Config, w http.ResponseWriter, r *http.Request) {
 
 	tag := r.URL.Query().Get("tag")
 
-	markdownFiles, err := listMarkdownFiles(config.Git.LocalPath)
+	var markdownFiles []string
+	var err error
+	switch filepath.Ext(filePath) {
+	case ".html", ".css":
+		// Static responses do not use the page list. Still check the wiki root.
+		err = checkStaticRoot(config.Git.LocalPath)
+	default:
+		markdownFiles, err = listMarkdownFiles(config.Git.LocalPath)
+	}
 	if err != nil {
 		log.Printf("Error listing markdown files: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -131,6 +139,21 @@ func handler(config *Config, w http.ResponseWriter, r *http.Request) {
 		log.Printf("Failed to render page: %v", err)
 		http.Error(w, "File not found", http.StatusNotFound)
 	}
+}
+
+// Preserve root listing errors without sorting, inspecting children or following symlinks.
+func checkStaticRoot(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil || !info.IsDir() {
+		return err
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	_, err = dir.Readdirnames(-1)
+	_ = dir.Close()
+	return err
 }
 
 func listMarkdownFiles(localPath string) ([]string, error) {
